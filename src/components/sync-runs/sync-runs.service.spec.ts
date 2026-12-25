@@ -1,5 +1,5 @@
 import { sql, TransactionRollbackError } from 'drizzle-orm'
-import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js'
+import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { afterAll, describe, expect, it } from 'vitest'
 
@@ -37,7 +37,7 @@ describe.skipIf(!url)(
 						)
 					}
 
-					await fn(new SyncRunsService(tx as unknown as PostgresJsDatabase))
+					await fn(new SyncRunsService(tx))
 					tx.rollback()
 				})
 				.catch((e: unknown) => {

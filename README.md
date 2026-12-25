@@ -14,7 +14,7 @@ Documentation with playground for testing could be found via [link](https://sh.m
 
 ## Development
 
-1. Application is working with Node.js 22 and larger. First of all make sure that your Node.js version is capatible with requirements.
+1. Application is working with Node.js 24 and larger. First of all make sure that your Node.js version is capatible with requirements.
 
 2. Install dependencies. We use `pnpm` as package manager
 
