@@ -70,13 +70,13 @@ describe.skipIf(!url)('DashboardService failures scope (integration)', () => {
 
 				const cache = { get: () => Promise.resolve(null) } as unknown as Redis
 				const service = new DashboardService(
-					tx as unknown as PostgresJsDatabase,
+					tx,
 					cache,
 					{} as SyncRunsService,
 					{} as ScheduleService,
 				)
 
-				await fn(service, tx as unknown as PostgresJsDatabase)
+				await fn(service, tx)
 				tx.rollback()
 			})
 			.catch((e: unknown) => {

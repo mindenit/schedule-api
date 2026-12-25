@@ -1,5 +1,5 @@
 import { sql, TransactionRollbackError } from 'drizzle-orm'
-import { drizzle, PostgresJsDatabase } from 'drizzle-orm/postgres-js'
+import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { LoggerService } from 'src/components/logger/logger.service'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -46,7 +46,7 @@ describe.skipIf(!url)('CistEventsProcessor extra events (integration)', () => {
 				`)
 
 				const processor = new CistEventsProcessor(
-					tx as unknown as PostgresJsDatabase,
+					tx,
 					{} as CistEventsParser,
 					{} as LoggerService,
 				)
