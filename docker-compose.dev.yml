@@ -5,7 +5,7 @@ networks:
 services:
   db:
     container_name: schedule-db
-    image: 'postgres:latest'
+    image: 'postgres:18'
     restart: always
     deploy:
       resources:
