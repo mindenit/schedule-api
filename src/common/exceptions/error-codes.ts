@@ -14,3 +14,7 @@ export const AuthErrorCodes = {
 	INVALID_TOKEN: 'AUTH_INVALID_TOKEN',
 	UNAVAILABLE: 'AUTH_UNAVAILABLE',
 } as const
+
+export const MeErrorCodes = {
+	DOCUMENT_VERSION_CONFLICT: 'DOCUMENT_VERSION_CONFLICT',
+} as const

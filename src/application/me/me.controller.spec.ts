@@ -1,0 +1,112 @@
+import { Reflector } from '@nestjs/core'
+import {
+	FastifyAdapter,
+	type NestFastifyApplication,
+} from '@nestjs/platform-fastify'
+import { Test } from '@nestjs/testing'
+import { ZodSerializerInterceptor, ZodValidationPipe } from 'nestjs-zod'
+import { GlobalExceptionFilter } from 'src/common/filters/global-exception.filter'
+import { AuthGuard } from 'src/common/guards/auth.guard'
+import { ErrorsInterceptor } from 'src/common/interceptors/error.interceptor'
+import { TransformInterceptor } from 'src/common/interceptors/transform.interceptor'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { MeController } from './me.controller'
+import { MeRepository } from './me.repository'
+
+// Runs the controller behind the same pipe, filter and interceptors as main.ts.
+describe('MeController', () => {
+	let app: NestFastifyApplication
+	const repository = {
+		findDocuments: vi.fn(),
+		saveDocument: vi.fn(),
+		deleteDocuments: vi.fn(),
+	}
+
+	beforeAll(async () => {
+		const module = await Test.createTestingModule({
+			controllers: [MeController],
+			providers: [{ provide: MeRepository, useValue: repository }],
+		})
+			.overrideGuard(AuthGuard)
+			.useValue({
+				canActivate: (context: {
+					switchToHttp: () => { getRequest: () => { userId: string } }
+				}) => {
+					context.switchToHttp().getRequest().userId = 'user-1'
+					return true
+				},
+			})
+			.compile()
+
+		app = module.createNestApplication<NestFastifyApplication>(
+			new FastifyAdapter(),
+			{ logger: false },
+		)
+		app.useGlobalFilters(new GlobalExceptionFilter())
+		app.useGlobalInterceptors(
+			new ZodSerializerInterceptor(app.get(Reflector)),
+			new ErrorsInterceptor(),
+			new TransformInterceptor(),
+		)
+		app.useGlobalPipes(new ZodValidationPipe())
+		await app.init()
+	})
+
+	afterAll(() => app.close())
+
+	const put = (kind: string, payload: object) =>
+		app.inject({ method: 'PUT', url: `/me/documents/${kind}`, payload })
+
+	it('returns documents without stripping their data', async () => {
+		const documents = [
+			{ kind: 'settings', version: 3, data: { snow: { mode: 'auto' } } },
+		]
+		repository.findDocuments.mockResolvedValue(documents)
+
+		const res = await app.inject('/me/documents')
+
+		expect(res.json()).toEqual({ success: true, data: documents, error: null })
+		expect(repository.findDocuments).toHaveBeenCalledWith('user-1')
+	})
+
+	it('returns the new version', async () => {
+		repository.saveDocument.mockResolvedValue(3)
+
+		const res = await put('hidden-subjects', { version: 2, data: { ids: [1] } })
+
+		expect(res.statusCode).toBe(200)
+		expect(res.json()).toMatchObject({ data: { version: 3 } })
+		expect(repository.saveDocument).toHaveBeenCalledWith(
+			'user-1',
+			'hidden-subjects',
+			2,
+			{ ids: [1] },
+		)
+	})
+
+	it('answers 409 to a stale version', async () => {
+		repository.saveDocument.mockResolvedValue(null)
+
+		const res = await put('links', { version: 1, data: {} })
+
+		expect(res.statusCode).toBe(409)
+		expect(res.json()).toMatchObject({
+			success: false,
+			error: { code: 'DOCUMENT_VERSION_CONFLICT' },
+		})
+	})
+
+	it.each<[string, string, object]>([
+		['an unknown kind', 'other', { version: 0, data: {} }],
+		['a missing version', 'links', { data: {} }],
+		['a version Postgres cannot hold', 'links', { version: 2 ** 31, data: {} }],
+		['missing data', 'links', { version: 0 }],
+		['data of another kind', 'schedules', { version: 0, data: { ids: [] } }],
+	])('answers 400 to %s', async (_name, kind, payload) => {
+		repository.saveDocument.mockClear()
+
+		expect((await put(kind, payload)).statusCode).toBe(400)
+		expect(repository.saveDocument).not.toHaveBeenCalled()
+	})
+})

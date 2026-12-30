@@ -39,6 +39,7 @@ const useSwagger = (app: INestApplication) => {
 		.setDescription('API for Mindenit Hub application')
 		.setVersion('1.0.0')
 		.addTag('API')
+		.addBearerAuth()
 		.build()
 
 	const document = SwaggerModule.createDocument(app, config)
@@ -100,7 +101,8 @@ async function bootstrap() {
 	const configService = app.get(ConfigService)
 	const { port } = configService.get('server')
 
-	// All routes are public — no credentials, no origin allowlist needed.
+	// No route uses cookies, so no origin allowlist is needed. PUT and DELETE
+	// (/api/me) are not allowed cross-origin: clients call them from a server.
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument
 	await app.register(fastifyCors as any, {
 		origin: '*',
