@@ -90,6 +90,9 @@ services:
       - PROXY_BASE_URL=${PROXY_BASE_URL}
       - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL}
       - CIST_CLIENT_ID=${CIST_CLIENT_ID}
+      - AUTH_ISSUER=${AUTH_ISSUER}
+      - AUTH_AUDIENCE=${AUTH_AUDIENCE}
+      - AUTH_CLIENT_IDS=${AUTH_CLIENT_IDS}
     depends_on:
       db:
         condition: service_healthy

@@ -2,6 +2,18 @@ import z from 'zod'
 
 const PortSchema = z.coerce.number().int().min(1000).max(9999)
 
+const CommaListSchema = z
+	.string()
+	.transform((s) => [
+		...new Set(
+			s
+				.split(',')
+				.map((k) => k.trim())
+				.filter(Boolean),
+		),
+	])
+	.pipe(z.array(z.string()).min(1))
+
 const EnvSchema = z.object({
 	PORT: PortSchema,
 
@@ -17,17 +29,7 @@ const EnvSchema = z.object({
 	CACHE_PORT: PortSchema,
 
 	// Comma-separated CIST API keys; tried in order on ORA-20001 (key rejected).
-	CIST_CLIENT_ID: z
-		.string()
-		.transform((s) => [
-			...new Set(
-				s
-					.split(',')
-					.map((k) => k.trim())
-					.filter(Boolean),
-			),
-		])
-		.pipe(z.array(z.string()).min(1)),
+	CIST_CLIENT_ID: CommaListSchema,
 	MOODLE_BASE_URL: z.url().optional(),
 	PROXY_BASE_URL: z.url().optional(),
 
@@ -37,6 +39,12 @@ const EnvSchema = z.object({
 	PHANTOM_SKIP_ENABLED: z.stringbool().default(false),
 
 	DASH_API_KEY: z.string().min(32),
+
+	// Compared to the token's `iss` as is, so no trailing slash.
+	AUTH_ISSUER: z.url().regex(/[^/]$/, 'must not end with a slash'),
+	AUTH_AUDIENCE: z.string().nonempty(),
+	// Comma-separated OAuth client ids whose tokens are accepted.
+	AUTH_CLIENT_IDS: CommaListSchema,
 })
 
 type Env = z.infer<typeof EnvSchema>
@@ -77,6 +85,11 @@ const toConfig = (env: Env) => ({
 	},
 	dash: {
 		apiKey: env.DASH_API_KEY,
+	},
+	auth: {
+		issuer: env.AUTH_ISSUER,
+		audience: env.AUTH_AUDIENCE,
+		clientIds: env.AUTH_CLIENT_IDS,
 	},
 })
 
