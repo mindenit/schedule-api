@@ -12,6 +12,7 @@ import { Observable, throwError } from 'rxjs'
 import { catchError } from 'rxjs/operators'
 
 import { AppException } from '../exceptions/app.exception'
+import { describeDbError, isDbError } from '../utils/db-error'
 
 @Injectable()
 export class ErrorsInterceptor implements NestInterceptor {
@@ -86,6 +87,10 @@ export class ErrorsInterceptor implements NestInterceptor {
 			}
 		}
 
+		if (isDbError(error)) {
+			return describeDbError(error)
+		}
+
 		if (error instanceof Error) {
 			return {
 				type: 'Error',
@@ -134,6 +139,14 @@ export class ErrorsInterceptor implements NestInterceptor {
 
 		if (error instanceof HttpException) {
 			return error
+		}
+
+		if (isDbError(error)) {
+			return new InternalServerErrorException({
+				message: 'Internal server error',
+				error: 'InternalServerError',
+				statusCode: 500,
+			})
 		}
 
 		if (error instanceof Error) {

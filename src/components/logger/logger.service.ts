@@ -1,8 +1,12 @@
 import { randomBytes } from 'node:crypto'
 
 import { ConsoleLogger, Injectable, LogLevel, Scope } from '@nestjs/common'
+import { describeDbError, isDbError } from 'src/common/utils/db-error'
 
 const errorReplacer = (_key: string, value: unknown): unknown => {
+	if (isDbError(value)) {
+		return describeDbError(value)
+	}
 	if (value instanceof Error) {
 		return {
 			// own enumerable props first (e.g. AppException.code, AppException.statusCode)
