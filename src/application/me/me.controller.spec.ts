@@ -145,6 +145,24 @@ describe('MeController', () => {
 		expect(error.details.errors).toHaveLength(20)
 	})
 
+	it.each([
+		['subject', { ['k'.repeat(10_000)]: {} }],
+		[
+			'event type',
+			{
+				1: {
+					subject: { id: 1, title: '', brief: '' },
+					events: { ['k'.repeat(10_000)]: [] },
+				},
+			},
+		],
+	])('does not echo a bad %s key', async (_name, data) => {
+		const res = await put('links', { version: 0, data })
+
+		expect(res.statusCode).toBe(400)
+		expect(res.body).not.toContain('kkk')
+	})
+
 	it('limits writes per user, not per IP', async () => {
 		repository.saveDocument.mockResolvedValue(1)
 		const write = () => put('links', { version: 0, data: {} })

@@ -71,8 +71,21 @@ const LinkSchema = z.looseObject({
 	isPrimaryVideo: z.boolean().optional(),
 })
 
+// Zod repeats bad keys in its issues, so client-chosen keys are checked first.
+const everyKey = (isValid: (key: string) => boolean) => (val: unknown) =>
+	!isRecord(val) || Object.keys(val).every(isValid)
+
+const EVENT_TYPES = new Set<string>(eventTypeEnum.enumValues)
+
 const LinksDocumentSchema = z
 	.unknown()
+	.refine(
+		everyKey((key) => /^-?\d{1,16}$/.test(key)),
+		{
+			error: 'keys must be subject ids',
+			abort: true,
+		},
+	)
 	.refine((val) => !isRecord(val) || Object.keys(val).length <= MAX_SUBJECTS, {
 		error: `must not exceed ${MAX_SUBJECTS} subjects`,
 		abort: true,
@@ -91,10 +104,21 @@ const LinksDocumentSchema = z
 						title: z.string().max(255),
 						brief: z.string().max(255),
 					}),
-					events: z.partialRecord(
-						z.enum(eventTypeEnum.enumValues),
-						LinkSchema.array(),
-					),
+					events: z
+						.unknown()
+						.refine(
+							everyKey((key) => EVENT_TYPES.has(key)),
+							{
+								error: `event type keys must be one of: ${eventTypeEnum.enumValues.join(', ')}`,
+								abort: true,
+							},
+						)
+						.pipe(
+							z.partialRecord(
+								z.enum(eventTypeEnum.enumValues),
+								LinkSchema.array(),
+							),
+						),
 				}),
 			)
 			.refine(
