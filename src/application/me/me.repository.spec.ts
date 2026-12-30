@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { sql, TransactionRollbackError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
@@ -7,7 +9,8 @@ import { MeRepository } from './me.repository'
 
 // Integration test against a migrated Postgres. Opt-in: set TEST_DATABASE_URL.
 // Fixtures live in a temp table (it shadows public.* via pg_temp) inside a
-// transaction that is always rolled back, so the target DB is never modified.
+// transaction that is always rolled back, or in a scratch schema that is always
+// dropped, so existing tables are never modified.
 const url = process.env.TEST_DATABASE_URL
 
 describe.skipIf(!url)('MeRepository (integration)', () => {
@@ -59,5 +62,53 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 			expect(await repository.findDocuments('a')).toEqual([])
 			expect(await repository.findDocuments('b')).toHaveLength(1)
 		})
+	})
+
+	it('starts over after a delete', async () => {
+		await withRepository(async (repository) => {
+			await repository.saveDocument('a', 'links', 0, {})
+			await repository.saveDocument('a', 'links', 1, {})
+			await repository.deleteDocuments('a')
+
+			expect(await repository.saveDocument('a', 'links', 2, {})).toBeNull()
+			expect(await repository.saveDocument('a', 'links', 0, {})).toBe(1)
+		})
+	})
+
+	it('lets one of several parallel writers win', async () => {
+		// Temp tables are private to a connection, so this one needs a schema.
+		const schema = `test_${randomUUID().replaceAll('-', '')}`
+		const parallel = postgres(url ?? '', {
+			max: 10,
+			connection: { search_path: schema },
+		})
+		await client.unsafe(
+			`CREATE SCHEMA ${schema}; CREATE TABLE ${schema}.user_document (LIKE public.user_document INCLUDING ALL)`,
+		)
+
+		try {
+			const repository = new MeRepository(
+				drizzle(parallel, { casing: 'snake_case' }),
+			)
+
+			for (const version of [0, 1]) {
+				const results = await Promise.all(
+					Array.from({ length: 10 }, (_, i) =>
+						repository.saveDocument('a', 'settings', version, { i }),
+					),
+				)
+				const winner = results.findIndex((result) => result !== null)
+
+				expect(results.filter((result) => result !== null)).toEqual([
+					version + 1,
+				])
+				expect(await repository.findDocuments('a')).toEqual([
+					{ kind: 'settings', version: version + 1, data: { i: winner } },
+				])
+			}
+		} finally {
+			await parallel.end()
+			await client.unsafe(`DROP SCHEMA ${schema} CASCADE`)
+		}
 	})
 })

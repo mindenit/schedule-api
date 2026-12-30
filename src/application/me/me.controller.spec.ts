@@ -62,6 +62,27 @@ describe('MeController', () => {
 	const put = (kind: string, payload: object) =>
 		app.inject({ method: 'PUT', url: `/me/documents/${kind}`, payload })
 
+	it('returns the signed-in user', async () => {
+		const res = await app.inject('/me')
+
+		expect(res.statusCode).toBe(200)
+		expect(res.json()).toEqual({
+			success: true,
+			data: { id: 'user-1' },
+			error: null,
+		})
+	})
+
+	it('erases the documents of the signed-in user', async () => {
+		repository.deleteDocuments.mockResolvedValue(undefined)
+
+		const res = await app.inject({ method: 'DELETE', url: '/me/documents' })
+
+		expect(res.statusCode).toBe(200)
+		expect(res.json()).toEqual({ success: true, data: null, error: null })
+		expect(repository.deleteDocuments).toHaveBeenCalledExactlyOnceWith('user-1')
+	})
+
 	it('returns documents without stripping their data', async () => {
 		const documents = [
 			{ kind: 'settings', version: 3, data: { snow: { mode: 'auto' } } },
