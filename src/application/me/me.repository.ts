@@ -36,7 +36,8 @@ export class MeRepository {
 		version: number,
 		data: unknown,
 	): Promise<number | null> {
-		const next = version + 1
+		// Starting at the current time keeps versions from repeating after an erase.
+		const next = version === 0 ? Date.now() : version + 1
 
 		const rows =
 			version === 0

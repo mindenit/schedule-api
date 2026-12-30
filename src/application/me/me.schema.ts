@@ -177,12 +177,7 @@ export const DocumentKindParamSchema = z.object({
 
 // `data` is checked against DOCUMENT_SCHEMAS once the kind is known.
 export const PutDocumentSchema = z.object({
-	version: z
-		.int()
-		.min(0)
-		// Postgres integer max, less the increment
-		.max(2_147_483_646)
-		.describe('Version the client last saw, 0 to create'),
+	version: z.int().min(0).describe('Version last seen, 0 to create'),
 	data: z.unknown(),
 })
 

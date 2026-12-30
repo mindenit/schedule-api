@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { sql, TransactionRollbackError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { MeRepository } from './me.repository'
 
@@ -13,10 +13,15 @@ import { MeRepository } from './me.repository'
 // dropped, so existing tables are never modified.
 const url = process.env.TEST_DATABASE_URL
 
+const NOW = 1_800_000_000_000
+
 describe.skipIf(!url)('MeRepository (integration)', () => {
 	const client = postgres(url ?? '', { max: 1 })
 	const db = drizzle(client, { casing: 'snake_case' })
 
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
 	afterAll(() => client.end())
 
 	const withRepository = async (
@@ -42,13 +47,15 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 			const save = (version: number, ids: number[]) =>
 				repository.saveDocument('a', 'hidden-subjects', version, { ids })
 
-			expect(await save(1, [0])).toBeNull()
-			expect(await save(0, [1])).toBe(1)
+			vi.spyOn(Date, 'now').mockReturnValue(NOW)
+
+			expect(await save(NOW, [0])).toBeNull()
+			expect(await save(0, [1])).toBe(NOW)
 			expect(await save(0, [2])).toBeNull()
-			expect(await save(1, [3])).toBe(2)
-			expect(await save(1, [4])).toBeNull()
+			expect(await save(NOW, [3])).toBe(NOW + 1)
+			expect(await save(NOW, [4])).toBeNull()
 			expect(await repository.findDocuments('a')).toEqual([
-				{ kind: 'hidden-subjects', version: 2, data: { ids: [3] } },
+				{ kind: 'hidden-subjects', version: NOW + 1, data: { ids: [3] } },
 			])
 		})
 	})
@@ -64,14 +71,22 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 		})
 	})
 
-	it('starts over after a delete', async () => {
+	it('rejects versions from before an erase once recreated', async () => {
 		await withRepository(async (repository) => {
-			await repository.saveDocument('a', 'links', 0, {})
-			await repository.saveDocument('a', 'links', 1, {})
-			await repository.deleteDocuments('a')
+			const save = (version: number) =>
+				repository.saveDocument('a', 'links', version, {})
+			const now = vi.spyOn(Date, 'now').mockReturnValue(NOW)
 
-			expect(await repository.saveDocument('a', 'links', 2, {})).toBeNull()
-			expect(await repository.saveDocument('a', 'links', 0, {})).toBe(1)
+			expect(await save(0)).toBe(NOW)
+			expect(await save(NOW)).toBe(NOW + 1)
+			await repository.deleteDocuments('a')
+			expect(await save(NOW + 1)).toBeNull()
+
+			now.mockReturnValue(NOW + 1000)
+			expect(await save(0)).toBe(NOW + 1000)
+			expect(await save(NOW)).toBeNull()
+			expect(await save(NOW + 1)).toBeNull()
+			expect(await save(NOW + 1000)).toBe(NOW + 1001)
 		})
 	})
 
@@ -91,7 +106,9 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 				drizzle(parallel, { casing: 'snake_case' }),
 			)
 
-			for (const version of [0, 1]) {
+			let version = 0
+			// First round creates the document, second updates it
+			for (let round = 0; round < 2; round++) {
 				const results = await Promise.all(
 					Array.from({ length: 10 }, (_, i) =>
 						repository.saveDocument('a', 'settings', version, { i }),
@@ -99,11 +116,12 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 				)
 				const winner = results.findIndex((result) => result !== null)
 
-				expect(results.filter((result) => result !== null)).toEqual([
-					version + 1,
-				])
+				const versions = results.filter((result) => result !== null)
+
+				expect(versions).toHaveLength(1)
+				version = versions[0]
 				expect(await repository.findDocuments('a')).toEqual([
-					{ kind: 'settings', version: version + 1, data: { i: winner } },
+					{ kind: 'settings', version, data: { i: winner } },
 				])
 			}
 		} finally {

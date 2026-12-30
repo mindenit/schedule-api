@@ -125,7 +125,7 @@ describe('MeController', () => {
 	it.each<[string, string, object]>([
 		['an unknown kind', 'other', { version: 0, data: {} }],
 		['a missing version', 'links', { data: {} }],
-		['a version Postgres cannot hold', 'links', { version: 2 ** 31, data: {} }],
+		['an unsafe integer version', 'links', { version: 2 ** 53, data: {} }],
 		['missing data', 'links', { version: 0 }],
 		['data of another kind', 'schedules', { version: 0, data: { ids: [] } }],
 	])('answers 400 to %s', async (_name, kind, payload) => {

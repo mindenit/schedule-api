@@ -6,7 +6,7 @@ export const userDocumentTable = pgTable(
 		// `sub` of the Mindenit ID access token
 		userId: t.text().notNull(),
 		kind: t.text().notNull(),
-		version: t.integer().notNull(),
+		version: t.bigint({ mode: 'number' }).notNull(),
 		data: t.jsonb().notNull(),
 		updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 	}),
