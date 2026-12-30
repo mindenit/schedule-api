@@ -68,13 +68,18 @@ export class AuthGuard implements CanActivate {
 		const token = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')
 
 		if (!token) {
-			throw this.invalidToken()
+			throw this.invalidToken('missing_token')
 		}
 
 		const payload = await this.verify(token[1], this.auth, this.jwks)
 
-		if (!payload.sub || !this.isAccessToken(payload, this.auth.clientIds)) {
-			throw this.invalidToken()
+		const failedClaim = this.findFailedClaim(payload, this.auth.clientIds)
+
+		if (!payload.sub || failedClaim) {
+			throw this.invalidToken(
+				errors.JWTClaimValidationFailed.code,
+				failedClaim ?? 'sub',
+			)
 		}
 
 		request.userId = payload.sub
@@ -102,7 +107,13 @@ export class AuthGuard implements CanActivate {
 				error instanceof errors.JOSEError &&
 				!JWKS_FAILURE_CODES.has(error.code)
 			) {
-				throw this.invalidToken()
+				throw this.invalidToken(
+					error.code,
+					error instanceof errors.JWTClaimValidationFailed ||
+						error instanceof errors.JWTExpired
+						? error.claim
+						: undefined,
+				)
 			}
 
 			this.logger.error('auth-jwks-unavailable', { error })
@@ -112,13 +123,14 @@ export class AuthGuard implements CanActivate {
 
 	// Zitadel signs ID tokens with the same keys, aud and client_id. Only access
 	// tokens have a jti; only ID tokens have a nonce or at_hash.
-	private isAccessToken(payload: JWTPayload, clientIds: string[]): boolean {
-		return (
-			clientIds.some((id) => id === payload.client_id) &&
-			!!payload.jti &&
-			payload.nonce === undefined &&
-			payload.at_hash === undefined
-		)
+	private findFailedClaim(
+		payload: JWTPayload,
+		clientIds: string[],
+	): string | undefined {
+		if (!clientIds.some((id) => id === payload.client_id)) return 'client_id'
+		if (!payload.jti) return 'jti'
+		if (payload.nonce !== undefined) return 'nonce'
+		if (payload.at_hash !== undefined) return 'at_hash'
 	}
 
 	private unavailable() {
@@ -129,7 +141,10 @@ export class AuthGuard implements CanActivate {
 		)
 	}
 
-	private invalidToken() {
+	// jose errors carry the payload, so only the code and claim name are logged.
+	private invalidToken(reason: string, claim?: string) {
+		this.logger.warn('auth-token-rejected', { reason, claim })
+
 		return new AppException(
 			AuthErrorCodes.INVALID_TOKEN,
 			'Invalid or missing access token',

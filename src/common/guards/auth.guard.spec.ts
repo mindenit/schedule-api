@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import type { ExecutionContext } from '@nestjs/common'
+import { type ExecutionContext, Logger } from '@nestjs/common'
 import {
 	type CryptoKey,
 	exportJWK,
@@ -177,5 +177,36 @@ describe('AuthGuard', () => {
 				unavailable,
 			)
 		}
+	})
+
+	it('logs why a token was rejected, without the token or its payload', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn')
+		const reasons = async (header?: string) => {
+			warn.mockClear()
+			await run(header)
+			return warn.mock.calls
+		}
+		const claimFailed = 'ERR_JWT_CLAIM_VALIDATION_FAILED'
+
+		for (const [claims, reason, claim] of [
+			[{ exp: 1 }, 'ERR_JWT_EXPIRED', 'exp'],
+			[{ aud: 'secret-aud' }, claimFailed, 'aud'],
+			[{ client_id: 'secret-client' }, claimFailed, 'client_id'],
+			[{ sub: '' }, claimFailed, 'sub'],
+			[{ at_hash: 'secret-hash' }, claimFailed, 'at_hash'],
+		] as const) {
+			expect(await reasons(`Bearer ${await sign(claims)}`)).toEqual([
+				['auth-token-rejected', { reason, claim }],
+			])
+		}
+
+		expect(await reasons('Bearer not-a-jwt')).toEqual([
+			['auth-token-rejected', { reason: 'ERR_JWS_INVALID', claim: undefined }],
+		])
+		expect(await reasons()).toEqual([
+			['auth-token-rejected', { reason: 'missing_token', claim: undefined }],
+		])
+
+		warn.mockRestore()
 	})
 })
