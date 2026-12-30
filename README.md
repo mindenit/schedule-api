@@ -51,6 +51,23 @@ node --run db:apply-migration
 node --run start:dev
 ```
 
+### Git hooks
+
+Git hooks run through [hk](https://hk.jdx.dev), configured in `hk.pkl`. [mise](https://mise.jdx.dev) installs it and gitleaks; turn the hooks on once per clone:
+
+```sh
+mise trust && mise install
+mise x -- hk install --mise
+```
+
+In a clone that already had the husky hooks, run `git config --unset core.hooksPath` first.
+
+- `pre-commit` fixes staged files with ESLint and oxfmt, and stops on merge conflict markers, private keys and other secrets ([gitleaks](https://github.com/gitleaks/gitleaks)). Mark a false positive with a `gitleaks:allow` comment on its line.
+- `commit-msg` checks the message with commitlint ([Conventional Commits](https://www.conventionalcommits.org/)).
+- `pre-push` runs `lint`, `typecheck` and `test`.
+
+Run the pre-commit checks by hand with `mise x -- hk check` or `mise x -- hk fix`. Skip a hook once with `HK=0 git commit` or `HK=0 git push`.
+
 ### Working with migrations
 
 1. Edit an existing schema or create new.
