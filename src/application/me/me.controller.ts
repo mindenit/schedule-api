@@ -15,6 +15,7 @@ import { ZodResultResponse } from 'src/common/decorators/zod-result-response.dec
 import { AppException } from 'src/common/exceptions/app.exception'
 import { MeErrorCodes } from 'src/common/exceptions/error-codes'
 import { AuthGuard } from 'src/common/guards/auth.guard'
+import { ZodError } from 'zod'
 
 import {
 	DeleteDocumentsResponseDto,
@@ -26,6 +27,9 @@ import {
 } from './dtos/me.dto'
 import { MeRepository } from './me.repository'
 import { DOCUMENT_SCHEMAS } from './me.schema'
+
+// Constants
+const MAX_VALIDATION_ISSUES = 20
 
 @ApiTags('Me')
 @ApiBearerAuth()
@@ -64,7 +68,9 @@ export class MeController {
 		const parsed = DOCUMENT_SCHEMAS[kind].safeParse(body.data)
 
 		if (!parsed.success) {
-			throw new ZodValidationException(parsed.error)
+			throw new ZodValidationException(
+				new ZodError(parsed.error.issues.slice(0, MAX_VALIDATION_ISSUES)),
+			)
 		}
 
 		const version = await this.meRepository.saveDocument(

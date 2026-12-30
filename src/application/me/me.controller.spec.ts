@@ -109,4 +109,14 @@ describe('MeController', () => {
 		expect((await put(kind, payload)).statusCode).toBe(400)
 		expect(repository.saveDocument).not.toHaveBeenCalled()
 	})
+
+	it('caps the number of validation issues returned', async () => {
+		const ids = Array(1000).fill('x')
+
+		const res = await put('hidden-subjects', { version: 0, data: { ids } })
+
+		expect(res.statusCode).toBe(400)
+		const { error } = res.json<{ error: { details: { errors: unknown[] } } }>()
+		expect(error.details.errors).toHaveLength(20)
+	})
 })

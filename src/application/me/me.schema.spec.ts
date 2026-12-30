@@ -24,6 +24,36 @@ describe('links document', () => {
 		expect(DOCUMENT_SCHEMAS.links.parse(data)).toEqual(data)
 	})
 
+	it('keeps unknown fields of the entry, subject and link', () => {
+		const data = {
+			1: {
+				subject: { id: 1, title: '', brief: '', color: 'red' },
+				events: { Лк: [{ ...link, pinned: true }] },
+				collapsed: { a: [1] },
+			},
+		}
+
+		expect(DOCUMENT_SCHEMAS.links.parse(data)).toEqual(data)
+	})
+
+	it('accepts the most links allowed, with long realistic urls', () => {
+		const url = `https://teams.microsoft.com/l/meetup-join/${'a'.repeat(300)}`
+		const id = '3f2b8a52-6c1d-4a7e-9f0b-2d5c8e1a7b64'
+		const full = { id, name: 'Лекція з математики', url }
+
+		expect(
+			accepts('links', links({ events: { Лк: Array(1000).fill(full) } })),
+		).toBe(true)
+	})
+
+	it('reports too many links once, without checking each of them', () => {
+		const data = links({ events: { Лк: Array(1001).fill(0) } })
+
+		expect(DOCUMENT_SCHEMAS.links.safeParse(data).error?.issues).toMatchObject([
+			{ message: 'must not exceed 1000 total links' },
+		])
+	})
+
 	it.each([
 		['no subjects', {}],
 		['no events', links({ events: {} })],
@@ -45,6 +75,16 @@ describe('links document', () => {
 			'too many links',
 			links({ events: { Лк: Array.from({ length: 1001 }, () => link) } }),
 		],
+		[
+			'too many subjects',
+			Object.fromEntries(
+				Array.from({ length: 501 }, (_, id) => [
+					id,
+					{ subject: { id, title: '', brief: '' }, events: {} },
+				]),
+			),
+		],
+		['an oversized unknown field', links({ link: { x: 'a'.repeat(524_288) } })],
 		['an array', []],
 		['nothing', undefined],
 	])('rejects %s', (_name, data) => {
@@ -59,6 +99,16 @@ describe('links document', () => {
 describe('schedules document', () => {
 	const item = { type: 'auditorium', id: -5, name: '165-1' }
 
+	it('keeps unknown fields of the root, item and active', () => {
+		const data = {
+			items: [{ ...item, color: 'red' }],
+			active: { type: 'auditorium', id: -5, name: '165-1' },
+			order: 'manual',
+		}
+
+		expect(DOCUMENT_SCHEMAS.schedules.parse(data)).toEqual(data)
+	})
+
 	it.each([
 		['nothing selected', { items: [], active: null }],
 		[
@@ -70,6 +120,10 @@ describe('schedules document', () => {
 	})
 
 	it.each([
+		[
+			'an oversized unknown field',
+			{ items: [], active: null, x: 'a'.repeat(131_072) },
+		],
 		['a missing active', { items: [] }],
 		['an unknown type', { items: [{ ...item, type: 'room' }], active: null }],
 		['a string id', { items: [{ ...item, id: '5' }], active: null }],
@@ -97,6 +151,10 @@ describe('settings document', () => {
 	it.each([
 		['a wrong type of a known key', { timeZone: 1 }],
 		['an oversized document', { x: 'a'.repeat(16_384) }],
+		[
+			'deep nesting',
+			JSON.parse('{"x":'.repeat(50_000) + '1' + '}'.repeat(50_000)),
+		],
 		['a NUL in a nested unknown key', { x: [{ 'a\0': 1 }] }],
 	])('rejects %s', (_name, data) => {
 		expect(accepts('settings', data)).toBe(false)

@@ -1,3 +1,4 @@
+import { isRecord } from 'src/common/utils/type-checkers/type-checkers'
 import { eventTypeEnum } from 'src/db/schema/event-type-enum'
 import { z } from 'zod'
 
@@ -6,29 +7,64 @@ const MAX_SUBJECTS = 500
 const MAX_LINKS = 1000
 const MAX_SCHEDULES = 200
 const MAX_HIDDEN_SUBJECTS = 1000
-const MAX_SETTINGS_LENGTH = 16_384
+const MAX_DEPTH = 32
+// Characters of JSON per document
+const MAX_LENGTH = {
+	links: 524_288,
+	schedules: 131_072,
+	'hidden-subjects': 32_768,
+	settings: 16_384,
+}
 
 const isStorableText = (text: string) =>
 	!text.includes('\0') && !/\p{Surrogate}/u.test(text)
 
-// Postgres refuses NUL and lone surrogates anywhere in jsonb.
-const isStorable = (data: unknown): boolean => {
-	let storable = true
+// Postgres refuses NUL and lone surrogates anywhere in jsonb, and deep nesting
+// overflows the stack of JSON.stringify.
+const isStorable = (value: unknown, depth = MAX_DEPTH): boolean => {
+	if (typeof value === 'string') return isStorableText(value)
+	if (typeof value !== 'object' || value === null) return true
 
-	JSON.stringify(data, (key, value: unknown) => {
-		storable &&=
-			isStorableText(key) &&
-			(typeof value !== 'string' || isStorableText(value))
-		return value
-	})
-
-	return storable
+	return (
+		depth > 0 &&
+		Object.entries(value).every(
+			([key, child]) => isStorableText(key) && isStorable(child, depth - 1),
+		)
+	)
 }
 
-const storable = <T extends z.ZodType>(schema: T) =>
-	schema.refine(isStorable, 'text contains characters that cannot be stored')
+// Cheap checks on the raw value, run before `schema` looks at every item.
+const documentSchema = <T extends z.ZodType>(schema: T, maxLength: number) =>
+	z
+		.unknown()
+		.refine((val) => isStorable(val), {
+			error: `contains characters that cannot be stored or is nested deeper than ${MAX_DEPTH} levels`,
+			abort: true,
+		})
+		.refine((val) => (JSON.stringify(val) ?? '').length <= maxLength, {
+			error: `must not exceed ${maxLength} characters of JSON`,
+			abort: true,
+		})
+		.pipe(schema)
 
-const LinkSchema = z.object({
+const cappedArray = <T extends z.ZodType>(item: T, max: number) =>
+	z.unknown().array().max(max).pipe(item.array())
+
+const countLinks = (val: unknown): number =>
+	isRecord(val)
+		? Object.values(val)
+				.flatMap((entry) =>
+					isRecord(entry) && isRecord(entry.events)
+						? Object.values(entry.events)
+						: [],
+				)
+				.reduce<number>(
+					(total, list) => total + (Array.isArray(list) ? list.length : 0),
+					0,
+				)
+		: 0
+
+const LinkSchema = z.looseObject({
 	id: z.string().min(1).max(64),
 	name: z.string().max(255),
 	url: z.url({ protocol: /^https?$/ }).max(2048),
@@ -36,63 +72,61 @@ const LinkSchema = z.object({
 })
 
 const LinksDocumentSchema = z
-	.record(
-		z.string(),
-		z.object({
-			subject: z.object({
-				id: z.int(),
-				title: z.string().max(255),
-				brief: z.string().max(255),
-			}),
-			events: z.partialRecord(
-				z.enum(eventTypeEnum.enumValues),
-				LinkSchema.array(),
+	.unknown()
+	.refine((val) => !isRecord(val) || Object.keys(val).length <= MAX_SUBJECTS, {
+		error: `must not exceed ${MAX_SUBJECTS} subjects`,
+		abort: true,
+	})
+	.refine((val) => countLinks(val) <= MAX_LINKS, {
+		error: `must not exceed ${MAX_LINKS} total links`,
+		abort: true,
+	})
+	.pipe(
+		z
+			.record(
+				z.string(),
+				z.looseObject({
+					subject: z.looseObject({
+						id: z.int(),
+						title: z.string().max(255),
+						brief: z.string().max(255),
+					}),
+					events: z.partialRecord(
+						z.enum(eventTypeEnum.enumValues),
+						LinkSchema.array(),
+					),
+				}),
+			)
+			.refine(
+				(val) =>
+					Object.entries(val).every(
+						([key, entry]) => String(entry.subject.id) === key,
+					),
+				'subject.id must match its map key',
 			),
-		}),
-	)
-	.refine(
-		(val) =>
-			Object.entries(val).every(
-				([key, entry]) => String(entry.subject.id) === key,
-			),
-		'subject.id must match its map key',
-	)
-	.refine(
-		(val) => Object.keys(val).length <= MAX_SUBJECTS,
-		`must not exceed ${MAX_SUBJECTS} subjects`,
-	)
-	.refine(
-		(val) =>
-			Object.values(val).flatMap((entry) => Object.values(entry.events).flat())
-				.length <= MAX_LINKS,
-		`must not exceed ${MAX_LINKS} total links`,
 	)
 
-const ScheduleRefSchema = z.object({
+const ScheduleRefSchema = z.looseObject({
 	type: z.enum(['group', 'teacher', 'auditorium']),
 	id: z.int(),
 })
 
-const SchedulesDocumentSchema = z.object({
-	items: ScheduleRefSchema.extend({ name: z.string().max(255) })
-		.array()
-		.max(MAX_SCHEDULES),
+const SchedulesDocumentSchema = z.looseObject({
+	items: cappedArray(
+		ScheduleRefSchema.extend({ name: z.string().max(255) }),
+		MAX_SCHEDULES,
+	),
 	active: ScheduleRefSchema.nullable(),
 })
 
 const HiddenSubjectsDocumentSchema = z.object({
-	ids: z.int().array().max(MAX_HIDDEN_SUBJECTS),
+	ids: cappedArray(z.int(), MAX_HIDDEN_SUBJECTS),
 })
 
-const SettingsDocumentSchema = z
-	.looseObject({
-		timeZone: z.string().max(64).optional(),
-		defaultView: z.string().max(64).optional(),
-	})
-	.refine(
-		(val) => JSON.stringify(val).length <= MAX_SETTINGS_LENGTH,
-		`must not exceed ${MAX_SETTINGS_LENGTH} characters of JSON`,
-	)
+const SettingsDocumentSchema = z.looseObject({
+	timeZone: z.string().max(64).optional(),
+	defaultView: z.string().max(64).optional(),
+})
 
 export const DocumentKindSchema = z.enum([
 	'links',
@@ -104,10 +138,13 @@ export const DocumentKindSchema = z.enum([
 export type DocumentKind = z.infer<typeof DocumentKindSchema>
 
 export const DOCUMENT_SCHEMAS: Record<DocumentKind, z.ZodType> = {
-	links: storable(LinksDocumentSchema),
-	schedules: storable(SchedulesDocumentSchema),
-	'hidden-subjects': HiddenSubjectsDocumentSchema,
-	settings: storable(SettingsDocumentSchema),
+	links: documentSchema(LinksDocumentSchema, MAX_LENGTH.links),
+	schedules: documentSchema(SchedulesDocumentSchema, MAX_LENGTH.schedules),
+	'hidden-subjects': documentSchema(
+		HiddenSubjectsDocumentSchema,
+		MAX_LENGTH['hidden-subjects'],
+	),
+	settings: documentSchema(SettingsDocumentSchema, MAX_LENGTH.settings),
 }
 
 export const DocumentKindParamSchema = z.object({
