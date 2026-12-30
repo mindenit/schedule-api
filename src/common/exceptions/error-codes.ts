@@ -13,6 +13,7 @@ export const LinksErrorCodes = {
 export const AuthErrorCodes = {
 	INVALID_TOKEN: 'AUTH_INVALID_TOKEN',
 	UNAVAILABLE: 'AUTH_UNAVAILABLE',
+	USER_RATE_LIMIT_EXCEEDED: 'USER_RATE_LIMIT_EXCEEDED',
 } as const
 
 export const MeErrorCodes = {

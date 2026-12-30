@@ -1,3 +1,4 @@
+import fastifyRateLimit from '@fastify/rate-limit'
 import { Reflector } from '@nestjs/core'
 import {
 	FastifyAdapter,
@@ -17,6 +18,7 @@ import { MeRepository } from './me.repository'
 // Runs the controller behind the same pipe, filter and interceptors as main.ts.
 describe('MeController', () => {
 	let app: NestFastifyApplication
+	let userId = 'user-1'
 	const repository = {
 		findDocuments: vi.fn(),
 		saveDocument: vi.fn(),
@@ -33,7 +35,7 @@ describe('MeController', () => {
 				canActivate: (context: {
 					switchToHttp: () => { getRequest: () => { userId: string } }
 				}) => {
-					context.switchToHttp().getRequest().userId = 'user-1'
+					context.switchToHttp().getRequest().userId = userId
 					return true
 				},
 			})
@@ -43,6 +45,8 @@ describe('MeController', () => {
 			new FastifyAdapter(),
 			{ logger: false },
 		)
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument
+		await app.register(fastifyRateLimit as any, { global: false })
 		app.useGlobalFilters(new GlobalExceptionFilter())
 		app.useGlobalInterceptors(
 			new ZodSerializerInterceptor(app.get(Reflector)),
@@ -118,5 +122,27 @@ describe('MeController', () => {
 		expect(res.statusCode).toBe(400)
 		const { error } = res.json<{ error: { details: { errors: unknown[] } } }>()
 		expect(error.details.errors).toHaveLength(20)
+	})
+
+	it('limits writes per user, not per IP', async () => {
+		repository.saveDocument.mockResolvedValue(1)
+		const write = () => put('links', { version: 0, data: {} })
+
+		userId = 'busy'
+		for (let i = 0; i < 60; i++) {
+			expect((await write()).statusCode).toBe(200)
+		}
+		const limited = await write()
+
+		expect(limited.statusCode).toBe(429)
+		expect(limited.headers['retry-after']).toMatch(/^\d+$/)
+		expect(limited.json()).toMatchObject({
+			error: { code: 'USER_RATE_LIMIT_EXCEEDED' },
+		})
+		expect((await app.inject('/me/documents')).statusCode).toBe(200)
+
+		userId = 'other'
+		expect((await write()).statusCode).toBe(200)
+		userId = 'user-1'
 	})
 })

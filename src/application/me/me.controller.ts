@@ -15,6 +15,7 @@ import { ZodResultResponse } from 'src/common/decorators/zod-result-response.dec
 import { AppException } from 'src/common/exceptions/app.exception'
 import { MeErrorCodes } from 'src/common/exceptions/error-codes'
 import { AuthGuard } from 'src/common/guards/auth.guard'
+import { UserRateLimitGuard } from 'src/common/guards/user-rate-limit.guard'
 import { ZodError } from 'zod'
 
 import {
@@ -58,6 +59,7 @@ export class MeController {
 			'Send the version last seen, 0 to create. A stale version gets 409: read the documents again, merge and retry.',
 	})
 	@ZodResultResponse({ status: HttpStatus.OK, type: PutDocumentResponseDto })
+	@UseGuards(UserRateLimitGuard)
 	@Put('documents/:kind')
 	async putDocument(
 		@UserId() userId: string,
