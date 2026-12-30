@@ -14,38 +14,57 @@ const CommaListSchema = z
 	])
 	.pipe(z.array(z.string()).min(1))
 
-const EnvSchema = z.object({
-	PORT: PortSchema,
+// Compose passes unset variables as empty strings.
+const optionalEnv = <T extends z.ZodType>(schema: T) =>
+	z.preprocess((v) => (v === '' ? undefined : v), schema.optional())
 
-	POSTGRES_USER: z.string().nonempty(),
-	POSTGRES_PASSWORD: z.string().nonempty(),
-	POSTGRES_HOST: z.string().nonempty(),
-	POSTGRES_PORT: PortSchema,
-	POSTGRES_DB: z.string().nonempty(),
+const EnvSchema = z
+	.object({
+		PORT: PortSchema,
 
-	CACHE_USER: z.string().nonempty(),
-	CACHE_PASSWORD: z.string().nonempty(),
-	CACHE_HOST: z.string().nonempty(),
-	CACHE_PORT: PortSchema,
+		POSTGRES_USER: z.string().nonempty(),
+		POSTGRES_PASSWORD: z.string().nonempty(),
+		POSTGRES_HOST: z.string().nonempty(),
+		POSTGRES_PORT: PortSchema,
+		POSTGRES_DB: z.string().nonempty(),
 
-	// Comma-separated CIST API keys; tried in order on ORA-20001 (key rejected).
-	CIST_CLIENT_ID: CommaListSchema,
-	MOODLE_BASE_URL: z.url().optional(),
-	PROXY_BASE_URL: z.url().optional(),
+		CACHE_USER: z.string().nonempty(),
+		CACHE_PASSWORD: z.string().nonempty(),
+		CACHE_HOST: z.string().nonempty(),
+		CACHE_PORT: PortSchema,
 
-	WEBHOOKS_ENABLED: z.stringbool().default(false),
-	DISCORD_WEBHOOK_URL: z.url(),
+		// Comma-separated CIST API keys; tried in order on ORA-20001 (key rejected).
+		CIST_CLIENT_ID: CommaListSchema,
+		MOODLE_BASE_URL: z.url().optional(),
+		PROXY_BASE_URL: z.url().optional(),
 
-	PHANTOM_SKIP_ENABLED: z.stringbool().default(false),
+		WEBHOOKS_ENABLED: z.stringbool().default(false),
+		DISCORD_WEBHOOK_URL: z.url(),
 
-	DASH_API_KEY: z.string().min(32),
+		PHANTOM_SKIP_ENABLED: z.stringbool().default(false),
 
-	// Compared to the token's `iss` as is, so no trailing slash.
-	AUTH_ISSUER: z.url().regex(/[^/]$/, 'must not end with a slash'),
-	AUTH_AUDIENCE: z.string().nonempty(),
-	// Comma-separated OAuth client ids whose tokens are accepted.
-	AUTH_CLIENT_IDS: CommaListSchema,
-})
+		DASH_API_KEY: z.string().min(32),
+
+		// Optional as a group: without them /api/me answers 503.
+		// Compared to the token's `iss` as is, so no trailing slash.
+		AUTH_ISSUER: optionalEnv(
+			z
+				.url({ protocol: /^https?$/ })
+				.regex(/[^/]$/, 'must not end with a slash'),
+		),
+		AUTH_AUDIENCE: optionalEnv(z.string()),
+		// Comma-separated OAuth client ids whose tokens are accepted.
+		AUTH_CLIENT_IDS: optionalEnv(CommaListSchema),
+	})
+	.refine(
+		(env) =>
+			new Set(
+				[env.AUTH_ISSUER, env.AUTH_AUDIENCE, env.AUTH_CLIENT_IDS].map(
+					(v) => v === undefined,
+				),
+			).size === 1,
+		'set all of AUTH_ISSUER, AUTH_AUDIENCE and AUTH_CLIENT_IDS, or none',
+	)
 
 type Env = z.infer<typeof EnvSchema>
 
@@ -86,11 +105,14 @@ const toConfig = (env: Env) => ({
 	dash: {
 		apiKey: env.DASH_API_KEY,
 	},
-	auth: {
-		issuer: env.AUTH_ISSUER,
-		audience: env.AUTH_AUDIENCE,
-		clientIds: env.AUTH_CLIENT_IDS,
-	},
+	auth:
+		env.AUTH_ISSUER && env.AUTH_AUDIENCE && env.AUTH_CLIENT_IDS
+			? {
+					issuer: env.AUTH_ISSUER,
+					audience: env.AUTH_AUDIENCE,
+					clientIds: env.AUTH_CLIENT_IDS,
+				}
+			: null,
 })
 
 type Config = ReturnType<typeof toConfig>

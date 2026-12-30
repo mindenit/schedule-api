@@ -18,6 +18,12 @@ export class ConfigService {
 			})
 			throw new ConfigInvalidException(isRecord(error) ? error : {})
 		}
+
+		if (!this.config.auth) {
+			this.logger.warn('auth-not-configured', {
+				message: 'AUTH_* variables are not set, /api/me answers 503',
+			})
+		}
 	}
 
 	/*

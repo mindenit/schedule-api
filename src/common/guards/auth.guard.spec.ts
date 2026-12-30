@@ -50,13 +50,14 @@ describe('AuthGuard', () => {
 		server.close()
 	})
 
-	const createGuard = (authIssuer: string) =>
+	const createGuard = (authIssuer: string | null) =>
 		new AuthGuard({
-			get: () => ({
-				issuer: authIssuer,
-				audience: 'project',
-				clientIds: ['web', 'android'],
-			}),
+			get: () =>
+				authIssuer && {
+					issuer: authIssuer,
+					audience: 'project',
+					clientIds: ['web', 'android'],
+				},
 		} as unknown as ConfigService)
 
 	beforeEach(() => {
@@ -166,5 +167,15 @@ describe('AuthGuard', () => {
 		expect(
 			(await run(`Bearer ${await sign()}`, offline)).outcome,
 		).toMatchObject(unavailable)
+	})
+
+	it('answers 503 when auth is not configured', async () => {
+		const unconfigured = createGuard(null)
+
+		for (const header of [undefined, `Bearer ${await sign()}`]) {
+			expect((await run(header, unconfigured)).outcome).toMatchObject(
+				unavailable,
+			)
+		}
 	})
 })

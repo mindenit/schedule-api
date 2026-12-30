@@ -6,7 +6,14 @@ import {
 	Logger,
 } from '@nestjs/common'
 import type { FastifyReply, FastifyRequest } from 'fastify'
-import { createRemoteJWKSet, errors, type JWTPayload, jwtVerify } from 'jose'
+import {
+	createRemoteJWKSet,
+	errors,
+	type JWTPayload,
+	jwtVerify,
+	type JWTVerifyGetKey,
+} from 'jose'
+import type { Config } from 'src/components/config/config.schema'
 import { ConfigService } from 'src/components/config/config.service'
 
 import { AppException } from '../exceptions/app.exception'
@@ -30,16 +37,21 @@ const JWKS_FAILURE_CODES = new Set([
 	errors.JWKSInvalid.code,
 ])
 
+type AuthConfig = NonNullable<Config['auth']>
+
 export type AuthenticatedRequest = FastifyRequest & { userId: string }
 
 @Injectable()
 export class AuthGuard implements CanActivate {
 	private readonly logger = new Logger(AuthGuard.name)
-	private readonly jwks: ReturnType<typeof createRemoteJWKSet>
+	private readonly auth: Config['auth']
+	private readonly jwks: ReturnType<typeof createRemoteJWKSet> | null
 
-	constructor(private readonly configService: ConfigService) {
-		const { issuer } = this.configService.get('auth')
-		this.jwks = createRemoteJWKSet(new URL(`${issuer}/oauth/v2/keys`))
+	constructor(configService: ConfigService) {
+		this.auth = configService.get('auth')
+		this.jwks =
+			this.auth &&
+			createRemoteJWKSet(new URL(`${this.auth.issuer}/oauth/v2/keys`))
 	}
 
 	async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -49,15 +61,19 @@ export class AuthGuard implements CanActivate {
 		// Set here rather than with @Header so that 401 and 503 carry it too.
 		http.getResponse<FastifyReply>().header('Cache-Control', 'no-store')
 
+		if (!this.auth || !this.jwks) {
+			throw this.unavailable()
+		}
+
 		const token = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')
 
 		if (!token) {
 			throw this.invalidToken()
 		}
 
-		const payload = await this.verify(token[1])
+		const payload = await this.verify(token[1], this.auth, this.jwks)
 
-		if (!payload.sub || !this.isAccessToken(payload)) {
+		if (!payload.sub || !this.isAccessToken(payload, this.auth.clientIds)) {
 			throw this.invalidToken()
 		}
 
@@ -66,11 +82,13 @@ export class AuthGuard implements CanActivate {
 		return true
 	}
 
-	private async verify(token: string): Promise<JWTPayload> {
-		const { issuer, audience } = this.configService.get('auth')
-
+	private async verify(
+		token: string,
+		{ issuer, audience }: AuthConfig,
+		jwks: JWTVerifyGetKey,
+	): Promise<JWTPayload> {
 		try {
-			const { payload } = await jwtVerify(token, this.jwks, {
+			const { payload } = await jwtVerify(token, jwks, {
 				algorithms: ALGORITHMS,
 				issuer,
 				audience,
@@ -88,24 +106,26 @@ export class AuthGuard implements CanActivate {
 			}
 
 			this.logger.error('auth-jwks-unavailable', { error })
-			throw new AppException(
-				AuthErrorCodes.UNAVAILABLE,
-				'Cannot verify the token right now',
-				HttpStatus.SERVICE_UNAVAILABLE,
-			)
+			throw this.unavailable()
 		}
 	}
 
 	// Zitadel signs ID tokens with the same keys, aud and client_id. Only access
 	// tokens have a jti; only ID tokens have a nonce or at_hash.
-	private isAccessToken(payload: JWTPayload): boolean {
+	private isAccessToken(payload: JWTPayload, clientIds: string[]): boolean {
 		return (
-			this.configService
-				.get('auth')
-				.clientIds.some((id) => id === payload.client_id) &&
+			clientIds.some((id) => id === payload.client_id) &&
 			!!payload.jti &&
 			payload.nonce === undefined &&
 			payload.at_hash === undefined
+		)
+	}
+
+	private unavailable() {
+		return new AppException(
+			AuthErrorCodes.UNAVAILABLE,
+			'Cannot verify the token right now',
+			HttpStatus.SERVICE_UNAVAILABLE,
 		)
 	}
 
