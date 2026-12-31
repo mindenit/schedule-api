@@ -75,14 +75,14 @@ export class MeController {
 			)
 		}
 
-		const version = await this.meRepository.saveDocument(
+		const saved = await this.meRepository.saveDocument(
 			userId,
 			kind,
 			body.version,
 			parsed.data,
 		)
 
-		if (version === null) {
+		if (saved === null) {
 			throw new AppException(
 				MeErrorCodes.DOCUMENT_VERSION_CONFLICT,
 				'The document was changed since this version',
@@ -90,7 +90,7 @@ export class MeController {
 			)
 		}
 
-		return { version }
+		return saved
 	}
 
 	@ApiOperation({ summary: "Erase all of the user's synced documents" })

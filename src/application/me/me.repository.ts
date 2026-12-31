@@ -17,6 +17,7 @@ export class MeRepository {
 		return this.db
 			.select({
 				kind: userDocumentTable.kind,
+				id: userDocumentTable.documentId,
 				version: userDocumentTable.version,
 				data: userDocumentTable.data,
 			})
@@ -28,16 +29,21 @@ export class MeRepository {
 	/*
 	 * Writes a document in one statement, so concurrent writers cannot both win.
 	 * @param {number} version - Version the client last saw, 0 to create
-	 * @returns {Promise<number | null>} New version, null when `version` is stale
+	 * @returns Document id and new version, null when `version` is stale
 	 */
 	async saveDocument(
 		userId: string,
 		kind: DocumentKind,
 		version: number,
 		data: unknown,
-	): Promise<number | null> {
+	): Promise<{ id: string; version: number } | null> {
 		// Starting at the current time keeps versions from repeating after an erase.
 		const next = version === 0 ? Date.now() : version + 1
+
+		const saved = {
+			id: userDocumentTable.documentId,
+			version: userDocumentTable.version,
+		}
 
 		const rows =
 			version === 0
@@ -45,7 +51,7 @@ export class MeRepository {
 						.insert(userDocumentTable)
 						.values({ userId, kind, version: next, data })
 						.onConflictDoNothing()
-						.returning({ version: userDocumentTable.version })
+						.returning(saved)
 				: await this.db
 						.update(userDocumentTable)
 						.set({ version: next, data, updatedAt: new Date() })
@@ -56,9 +62,9 @@ export class MeRepository {
 								eq(userDocumentTable.version, version),
 							),
 						)
-						.returning({ version: userDocumentTable.version })
+						.returning(saved)
 
-		return rows[0]?.version ?? null
+		return rows[0] ?? null
 	}
 
 	async deleteDocuments(userId: string): Promise<void> {

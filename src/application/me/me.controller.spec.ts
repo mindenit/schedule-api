@@ -17,6 +17,7 @@ import { MeRepository } from './me.repository'
 
 // Runs the controller behind the same pipe, filter and interceptors as main.ts.
 describe('MeController', () => {
+	const ID = '3f2b8a52-6c1d-4a7e-9f0b-2d5c8e1a7b64'
 	let app: NestFastifyApplication
 	let userId = 'user-1'
 	const repository = {
@@ -85,7 +86,12 @@ describe('MeController', () => {
 
 	it('returns documents without stripping their data', async () => {
 		const documents = [
-			{ kind: 'settings', version: 3, data: { snow: { mode: 'auto' } } },
+			{
+				kind: 'settings',
+				id: ID,
+				version: 3,
+				data: { snow: { mode: 'auto' } },
+			},
 		]
 		repository.findDocuments.mockResolvedValue(documents)
 
@@ -96,12 +102,12 @@ describe('MeController', () => {
 	})
 
 	it('returns the new version', async () => {
-		repository.saveDocument.mockResolvedValue(3)
+		repository.saveDocument.mockResolvedValue({ id: ID, version: 3 })
 
 		const res = await put('hidden-subjects', { version: 2, data: { ids: [1] } })
 
 		expect(res.statusCode).toBe(200)
-		expect(res.json()).toMatchObject({ data: { version: 3 } })
+		expect(res.json()).toMatchObject({ data: { id: ID, version: 3 } })
 		expect(repository.saveDocument).toHaveBeenCalledWith(
 			'user-1',
 			'hidden-subjects',
@@ -113,7 +119,7 @@ describe('MeController', () => {
 	it('answers 409 to a stale version', async () => {
 		repository.saveDocument.mockResolvedValue(null)
 
-		const res = await put('links', { version: 1, data: {} })
+		const res = await put('links', { version: 1, data: { subjects: {} } })
 
 		expect(res.statusCode).toBe(409)
 		expect(res.json()).toMatchObject({
@@ -157,15 +163,15 @@ describe('MeController', () => {
 			},
 		],
 	])('does not echo a bad %s key', async (_name, data) => {
-		const res = await put('links', { version: 0, data })
+		const res = await put('links', { version: 0, data: { subjects: data } })
 
 		expect(res.statusCode).toBe(400)
 		expect(res.body).not.toContain('kkk')
 	})
 
 	it('limits writes per user, not per IP', async () => {
-		repository.saveDocument.mockResolvedValue(1)
-		const write = () => put('links', { version: 0, data: {} })
+		repository.saveDocument.mockResolvedValue({ id: ID, version: 1 })
+		const write = () => put('links', { version: 0, data: { subjects: {} } })
 
 		userId = 'busy'
 		for (let i = 0; i < 60; i++) {

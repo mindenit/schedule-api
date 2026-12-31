@@ -23,7 +23,7 @@ export class DocumentsResponseDto extends createZodDto(
 ) {}
 
 export class PutDocumentResponseDto extends createZodDto(
-	getSuccessResponseSchema(z.object({ version: z.int() })),
+	getSuccessResponseSchema(z.object({ id: z.uuid(), version: z.int() })),
 ) {}
 
 export class DeleteDocumentsResponseDto extends createZodDto(

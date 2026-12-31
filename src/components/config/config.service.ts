@@ -21,7 +21,7 @@ export class ConfigService {
 
 		if (!this.config.auth) {
 			this.logger.warn('auth-not-configured', {
-				message: 'AUTH_* variables are not set, /api/me answers 503',
+				message: 'AUTH_* variables are missing or invalid, /api/me answers 503',
 			})
 		}
 	}

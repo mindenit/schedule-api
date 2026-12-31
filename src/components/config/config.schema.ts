@@ -18,53 +18,42 @@ const CommaListSchema = z
 const optionalEnv = <T extends z.ZodType>(schema: T) =>
 	z.preprocess((v) => (v === '' ? undefined : v), schema.optional())
 
-const EnvSchema = z
-	.object({
-		PORT: PortSchema,
+const EnvSchema = z.object({
+	PORT: PortSchema,
 
-		POSTGRES_USER: z.string().nonempty(),
-		POSTGRES_PASSWORD: z.string().nonempty(),
-		POSTGRES_HOST: z.string().nonempty(),
-		POSTGRES_PORT: PortSchema,
-		POSTGRES_DB: z.string().nonempty(),
+	POSTGRES_USER: z.string().nonempty(),
+	POSTGRES_PASSWORD: z.string().nonempty(),
+	POSTGRES_HOST: z.string().nonempty(),
+	POSTGRES_PORT: PortSchema,
+	POSTGRES_DB: z.string().nonempty(),
 
-		CACHE_USER: z.string().nonempty(),
-		CACHE_PASSWORD: z.string().nonempty(),
-		CACHE_HOST: z.string().nonempty(),
-		CACHE_PORT: PortSchema,
+	CACHE_USER: z.string().nonempty(),
+	CACHE_PASSWORD: z.string().nonempty(),
+	CACHE_HOST: z.string().nonempty(),
+	CACHE_PORT: PortSchema,
 
-		// Comma-separated CIST API keys; tried in order on ORA-20001 (key rejected).
-		CIST_CLIENT_ID: CommaListSchema,
-		MOODLE_BASE_URL: z.url().optional(),
-		PROXY_BASE_URL: z.url().optional(),
+	// Comma-separated CIST API keys; tried in order on ORA-20001 (key rejected).
+	CIST_CLIENT_ID: CommaListSchema,
+	MOODLE_BASE_URL: z.url().optional(),
+	PROXY_BASE_URL: z.url().optional(),
 
-		WEBHOOKS_ENABLED: z.stringbool().default(false),
-		DISCORD_WEBHOOK_URL: z.url(),
+	WEBHOOKS_ENABLED: z.stringbool().default(false),
+	DISCORD_WEBHOOK_URL: z.url(),
 
-		PHANTOM_SKIP_ENABLED: z.stringbool().default(false),
+	PHANTOM_SKIP_ENABLED: z.stringbool().default(false),
 
-		DASH_API_KEY: z.string().min(32),
+	DASH_API_KEY: z.string().min(32),
 
-		// Optional as a group: without them /api/me answers 503.
-		// Compared to the token's `iss` as is, so no trailing slash.
-		AUTH_ISSUER: optionalEnv(
-			z
-				.url({ protocol: /^https?$/ })
-				.regex(/[^/]$/, 'must not end with a slash'),
-		),
-		AUTH_AUDIENCE: optionalEnv(z.string()),
-		// Comma-separated OAuth client ids whose tokens are accepted.
-		AUTH_CLIENT_IDS: optionalEnv(CommaListSchema),
-	})
-	.refine(
-		(env) =>
-			new Set(
-				[env.AUTH_ISSUER, env.AUTH_AUDIENCE, env.AUTH_CLIENT_IDS].map(
-					(v) => v === undefined,
-				),
-			).size === 1,
-		'set all of AUTH_ISSUER, AUTH_AUDIENCE and AUTH_CLIENT_IDS, or none',
-	)
+	// Optional as a group: unless all three are valid, /api/me answers 503 and the
+	// rest of the API keeps working.
+	// Compared to the token's `iss` as is, so no trailing slash.
+	AUTH_ISSUER: optionalEnv(
+		z.url({ protocol: /^https?$/ }).regex(/[^/]$/),
+	).catch(undefined),
+	AUTH_AUDIENCE: optionalEnv(z.string()),
+	// Comma-separated OAuth client ids whose tokens are accepted.
+	AUTH_CLIENT_IDS: optionalEnv(CommaListSchema).catch(undefined),
+})
 
 type Env = z.infer<typeof EnvSchema>
 

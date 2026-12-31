@@ -40,7 +40,6 @@ describe('AUTH_*', () => {
 		AUTH_AUDIENCE: 'project',
 		AUTH_CLIENT_IDS: 'web, android',
 	}
-	const parse = (env: object) => EnvSchema.safeParse({ ...base, ...env })
 
 	it('reads the group', () => {
 		expect(toConfig(EnvSchema.parse({ ...base, ...auth })).auth).toEqual({
@@ -65,7 +64,7 @@ describe('AUTH_*', () => {
 		['a missing issuer', { ...auth, AUTH_ISSUER: undefined }],
 		['an empty audience', { ...auth, AUTH_AUDIENCE: '' }],
 		['missing client ids', { ...auth, AUTH_CLIENT_IDS: undefined }],
-	])('rejects %s', (_name, env) => {
-		expect(parse(env).success).toBe(false)
+	])('only turns the group off with %s', (_name, env) => {
+		expect(toConfig(EnvSchema.parse({ ...base, ...env })).auth).toBeNull()
 	})
 })

@@ -11,9 +11,11 @@ const link = { id: 'a', name: 'Zoom', url: 'https://zoom.us/j/1' }
 const links = (
 	overrides: { key?: string; events?: unknown; link?: object } = {},
 ) => ({
-	[overrides.key ?? '1']: {
-		subject: { id: 1, title: '', brief: '' },
-		events: overrides.events ?? { Лк: [{ ...link, ...overrides.link }] },
+	subjects: {
+		[overrides.key ?? '1']: {
+			subject: { id: 1, title: '', brief: '' },
+			events: overrides.events ?? { Лк: [{ ...link, ...overrides.link }] },
+		},
 	},
 })
 
@@ -26,10 +28,12 @@ describe('links document', () => {
 
 	it('keeps unknown fields of the entry, subject and link', () => {
 		const data = {
-			1: {
-				subject: { id: 1, title: '', brief: '', color: 'red' },
-				events: { Лк: [{ ...link, pinned: true }] },
-				collapsed: { a: [1] },
+			subjects: {
+				1: {
+					subject: { id: 1, title: '', brief: '', color: 'red' },
+					events: { Лк: [{ ...link, pinned: true }] },
+					collapsed: { a: [1] },
+				},
 			},
 		}
 
@@ -55,7 +59,7 @@ describe('links document', () => {
 	})
 
 	it.each([
-		['no subjects', {}],
+		['no subjects', { subjects: {} }],
 		['no events', links({ events: {} })],
 		['an emptied event type', links({ events: { Лк: [] } })],
 		['a localhost url', links({ link: { url: 'http://localhost:3000/a' } })],
@@ -77,15 +81,18 @@ describe('links document', () => {
 		],
 		[
 			'too many subjects',
-			Object.fromEntries(
-				Array.from({ length: 501 }, (_, id) => [
-					id,
-					{ subject: { id, title: '', brief: '' }, events: {} },
-				]),
-			),
+			{
+				subjects: Object.fromEntries(
+					Array.from({ length: 501 }, (_, id) => [
+						id,
+						{ subject: { id, title: '', brief: '' }, events: {} },
+					]),
+				),
+			},
 		],
 		['an oversized unknown field', links({ link: { x: 'a'.repeat(524_288) } })],
 		['an array', []],
+		['subjects without the wrapper', links().subjects],
 		['nothing', undefined],
 	])('rejects %s', (_name, data) => {
 		expect(accepts('links', data)).toBe(false)
@@ -99,35 +106,24 @@ describe('links document', () => {
 describe('schedules document', () => {
 	const item = { type: 'auditorium', id: -5, name: '165-1' }
 
-	it('keeps unknown fields of the root, item and active', () => {
-		const data = {
-			items: [{ ...item, color: 'red' }],
-			active: { type: 'auditorium', id: -5, name: '165-1' },
-			order: 'manual',
-		}
+	it('keeps unknown fields of the root and item', () => {
+		const data = { items: [{ ...item, color: 'red' }], order: 'manual' }
 
 		expect(DOCUMENT_SCHEMAS.schedules.parse(data)).toEqual(data)
 	})
 
 	it.each([
-		['nothing selected', { items: [], active: null }],
-		[
-			'a negative auditorium id',
-			{ items: [item], active: { type: 'auditorium', id: -5 } },
-		],
+		['no items', { items: [] }],
+		['a negative auditorium id', { items: [item] }],
 	])('accepts %s', (_name, data) => {
 		expect(accepts('schedules', data)).toBe(true)
 	})
 
 	it.each([
-		[
-			'an oversized unknown field',
-			{ items: [], active: null, x: 'a'.repeat(131_072) },
-		],
-		['a missing active', { items: [] }],
-		['an unknown type', { items: [{ ...item, type: 'room' }], active: null }],
-		['a string id', { items: [{ ...item, id: '5' }], active: null }],
-		['too many items', { items: Array(201).fill(item), active: null }],
+		['an oversized unknown field', { items: [], x: 'a'.repeat(131_072) }],
+		['an unknown type', { items: [{ ...item, type: 'room' }] }],
+		['a string id', { items: [{ ...item, id: '5' }] }],
+		['too many items', { items: Array(201).fill(item) }],
 	])('rejects %s', (_name, data) => {
 		expect(accepts('schedules', data)).toBe(false)
 	})
@@ -150,6 +146,8 @@ describe('settings document', () => {
 
 	it.each([
 		['a wrong type of a known key', { timeZone: 1 }],
+		['the Android name for the device zone', { timeZone: 'system' }],
+		['the old name of Kyiv', { timeZone: 'Europe/Kiev' }],
 		['an oversized document', { x: 'a'.repeat(16_384) }],
 		[
 			'deep nesting',

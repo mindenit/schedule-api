@@ -77,7 +77,7 @@ const everyKey = (isValid: (key: string) => boolean) => (val: unknown) =>
 
 const EVENT_TYPES = new Set<string>(eventTypeEnum.enumValues)
 
-const LinksDocumentSchema = z
+const SubjectLinksSchema = z
 	.unknown()
 	.refine(
 		everyKey((key) => /^-?\d{1,16}$/.test(key)),
@@ -130,17 +130,18 @@ const LinksDocumentSchema = z
 			),
 	)
 
-const ScheduleRefSchema = z.looseObject({
-	type: z.enum(['group', 'teacher', 'auditorium']),
-	id: z.int(),
-})
+const LinksDocumentSchema = z.looseObject({ subjects: SubjectLinksSchema })
 
+// The open schedule is chosen per device, so only the saved list is synced.
 const SchedulesDocumentSchema = z.looseObject({
 	items: cappedArray(
-		ScheduleRefSchema.extend({ name: z.string().max(255) }),
+		z.looseObject({
+			type: z.enum(['group', 'teacher', 'auditorium']),
+			id: z.int(),
+			name: z.string().max(255),
+		}),
 		MAX_SCHEDULES,
 	),
-	active: ScheduleRefSchema.nullable(),
 })
 
 const HiddenSubjectsDocumentSchema = z.object({
@@ -148,8 +149,14 @@ const HiddenSubjectsDocumentSchema = z.object({
 })
 
 const SettingsDocumentSchema = z.looseObject({
-	timeZone: z.string().max(64).optional(),
-	defaultView: z.string().max(64).optional(),
+	// 'local' (follow the device) or an IANA name. Older spellings differ per client.
+	timeZone: z
+		.string()
+		.max(64)
+		.refine((zone) => zone !== 'system' && zone !== 'Europe/Kiev', {
+			error: "use 'local' and 'Europe/Kyiv'",
+		})
+		.optional(),
 })
 
 export const DocumentKindSchema = z.enum([
@@ -183,6 +190,7 @@ export const PutDocumentSchema = z.object({
 
 export const DocumentSchema = z.object({
 	kind: DocumentKindSchema,
+	id: z.uuid(),
 	version: z.int(),
 	// Checked on write; unknown here so the serializer does not strip it.
 	data: z.unknown(),

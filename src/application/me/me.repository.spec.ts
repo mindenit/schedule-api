@@ -45,7 +45,9 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 	it('writes only on top of the version last seen', async () => {
 		await withRepository(async (repository) => {
 			const save = (version: number, ids: number[]) =>
-				repository.saveDocument('a', 'hidden-subjects', version, { ids })
+				repository
+					.saveDocument('a', 'hidden-subjects', version, { ids })
+					.then((saved) => saved?.version ?? null)
 
 			vi.spyOn(Date, 'now').mockReturnValue(NOW)
 
@@ -55,7 +57,12 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 			expect(await save(NOW, [3])).toBe(NOW + 1)
 			expect(await save(NOW, [4])).toBeNull()
 			expect(await repository.findDocuments('a')).toEqual([
-				{ kind: 'hidden-subjects', version: NOW + 1, data: { ids: [3] } },
+				{
+					kind: 'hidden-subjects',
+					id: expect.any(String),
+					version: NOW + 1,
+					data: { ids: [3] },
+				},
 			])
 		})
 	})
@@ -73,8 +80,10 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 
 	it('rejects versions from before an erase once recreated', async () => {
 		await withRepository(async (repository) => {
-			const save = (version: number) =>
+			const write = (version: number) =>
 				repository.saveDocument('a', 'links', version, {})
+			const save = async (version: number) =>
+				(await write(version))?.version ?? null
 			const now = vi.spyOn(Date, 'now').mockReturnValue(NOW)
 
 			expect(await save(0)).toBe(NOW)
@@ -87,6 +96,23 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 			expect(await save(NOW)).toBeNull()
 			expect(await save(NOW + 1)).toBeNull()
 			expect(await save(NOW + 1000)).toBe(NOW + 1001)
+		})
+	})
+
+	it('gives a recreated document a new id', async () => {
+		await withRepository(async (repository) => {
+			const created = await repository.saveDocument('a', 'links', 0, {})
+			const updated = await repository.saveDocument(
+				'a',
+				'links',
+				created!.version,
+				{},
+			)
+			await repository.deleteDocuments('a')
+			const recreated = await repository.saveDocument('a', 'links', 0, {})
+
+			expect(updated?.id).toBe(created?.id)
+			expect(recreated?.id).not.toBe(created?.id)
 		})
 	})
 
@@ -119,9 +145,14 @@ describe.skipIf(!url)('MeRepository (integration)', () => {
 				const versions = results.filter((result) => result !== null)
 
 				expect(versions).toHaveLength(1)
-				version = versions[0]
+				version = versions[0].version
 				expect(await repository.findDocuments('a')).toEqual([
-					{ kind: 'settings', version, data: { i: winner } },
+					{
+						kind: 'settings',
+						id: versions[0].id,
+						version,
+						data: { i: winner },
+					},
 				])
 			}
 		} finally {

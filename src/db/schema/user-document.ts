@@ -6,6 +6,8 @@ export const userDocumentTable = pgTable(
 		// `sub` of the Mindenit ID access token
 		userId: t.text().notNull(),
 		kind: t.text().notNull(),
+		// New on every create, so a client can tell a recreated document from an edited one
+		documentId: t.uuid().notNull().defaultRandom(),
 		version: t.bigint({ mode: 'number' }).notNull(),
 		data: t.jsonb().notNull(),
 		updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

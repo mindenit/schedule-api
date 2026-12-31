@@ -121,7 +121,7 @@ export class AuthGuard implements CanActivate {
 		}
 	}
 
-	// Zitadel signs ID tokens with the same keys, aud and client_id. Only access
+	// Mindenit ID signs ID tokens with the same keys, aud and client_id. Only access
 	// tokens have a jti; only ID tokens have a nonce or at_hash.
 	private findFailedClaim(
 		payload: JWTPayload,
