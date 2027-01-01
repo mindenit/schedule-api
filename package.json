@@ -22,7 +22,6 @@
 		"lint": "eslint .",
 		"format": "oxfmt",
 		"free-ports": "npx cross-port-killer 8080",
-		"prepare": "husky",
 		"typecheck": "tsc --noEmit"
 	},
 	"author": {
@@ -32,12 +31,6 @@
 	"license": "GPL-3.0-only",
 	"engines": {
 		"node": ">=24"
-	},
-	"lint-staged": {
-		"**/*.{js,ts,tsx}": [
-			"eslint --fix"
-		],
-		"**/*": "oxfmt --no-error-on-unmatched-pattern"
 	},
 	"devDependencies": {
 		"@commitlint/cli": "^21.3.0",
@@ -62,8 +55,6 @@
 		"eslint-plugin-simple-import-sort": "^14.0.0",
 		"eslint-plugin-unused-imports": "^4.4.1",
 		"globals": "^17.15.1",
-		"husky": "^9.1.7",
-		"lint-staged": "^17.7.1",
 		"oxfmt": "^0.84.0",
 		"supertest": "^7.3.2",
 		"typescript": "~5.9.3",

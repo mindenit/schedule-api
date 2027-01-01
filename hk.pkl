@@ -1,0 +1,70 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+local generated = List("migrations/**", "pnpm-lock.yaml")
+
+local stagedFiles = new Mapping<String, Step> {
+  ["merge-conflict"] = Builtins.check_merge_conflict
+  // The builtin only looks at "text" files, which leaves out .pem and .txt.
+  ["private-key"] = (Builtins.detect_private_key) {
+    glob = "**/*"
+    types = null
+  }
+  ["eslint"] = (Builtins.eslint) {
+    glob = List("**/*.{js,cjs,mjs,ts,cts,mts}")
+    exclude = generated
+    check = "pnpm exec eslint --no-warn-ignored {{files}}"
+    fix = "pnpm exec eslint --no-warn-ignored --fix {{files}}"
+  }
+  ["oxfmt"] = (Builtins.oxfmt) {
+    prefix = List("pnpm", "exec")
+    exclude = generated
+    depends = "eslint"
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps {
+      ["gitleaks"] = (Builtins.gitleaks) {
+        scan = "staged"
+      }
+      ...stagedFiles
+    }
+  }
+  ["commit-msg"] {
+    steps {
+      ["commitlint"] {
+        check = "pnpm exec commitlint --edit {{commit_msg_file}}"
+      }
+    }
+  }
+  ["pre-push"] {
+    steps {
+      ["lint"] {
+        glob = "**/*"
+        check = "pnpm lint"
+        clean_git_env = true
+      }
+      ["typecheck"] {
+        glob = "**/*"
+        check = "pnpm typecheck"
+        clean_git_env = true
+      }
+      ["test"] {
+        glob = "**/*"
+        check = "pnpm test"
+        clean_git_env = true
+      }
+    }
+  }
+  ["check"] {
+    steps = stagedFiles
+  }
+  ["fix"] {
+    fix = true
+    steps = stagedFiles
+  }
+}
